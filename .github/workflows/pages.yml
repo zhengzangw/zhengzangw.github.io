@@ -1,0 +1,49 @@
+name: Publish redirect pages
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pages-production
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, linux, x64, company-pages, "run-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /index.html
+            /404.html
+      - name: Stage only regular redirect files
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/site"
+          for file in index.html 404.html; do
+            [[ -f "$file" && ! -L "$file" && -s "$file" ]]
+            install -m 0644 "$file" "$RUNNER_TEMP/site/"
+          done
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    needs: package
+    runs-on: [self-hosted, linux, x64, company-pages, "run-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
